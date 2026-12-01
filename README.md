@@ -4,13 +4,19 @@ LocaCar is a car-rental website and REST API. Customers can browse cars and requ
 
 The website and API run together on one Node.js server. There is no separate frontend server or frontend build step.
 
+### Vehicle photo credits
+
+- Renault Clio V: [Alexander Migl, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Renault_Clio_V_(2023)_Esprit_Alpine_Auto_Zuerich_2023_1X7A1073.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- Peugeot 208: [JustAnotherCarDesigner, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Peugeot_208_001.jpg), [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+- BMW X3: [JustAnotherCarDesigner, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:BMW_X3_IV_LWB_001.jpg), [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+
 ## What is included
 
 - Responsive website with a landing page, sign-in, and registration.
 - Customer driver-profile setup, vehicle search and filters, booking requests, and booking history.
 - Agent tools for reviewing reservations and managing fleet/customer records.
 - Admin dashboard, statistics, and management of vehicles, customers, and rental agencies.
-- Local vector car illustrations; the website does not depend on an external image service.
+- Locally bundled photos for the demo Renault Clio, Peugeot 208, and BMW X3; other vehicle models use the vector illustration fallback. No external image service is needed to run the site.
 - Express REST API, Prisma database access, Zod request validation, JWT authentication, and API documentation.
 - Seed data and Vitest/Supertest smoke tests.
 

@@ -27,6 +27,12 @@ const categories = {
   LUXURY: 'Luxury',
 };
 
+const vehiclePhotos = {
+  'renault clio': '/images/cars/renault-clio.jpg',
+  'peugeot 208': '/images/cars/peugeot-208.jpg',
+  'bmw x3': '/images/cars/bmw-x3.jpg',
+};
+
 class ApiError extends Error {
   constructor(message, code, status) {
     super(message);
@@ -203,10 +209,15 @@ function carDrawing(className = '') {
 function vehicleVisual(vehicle = {}) {
   const category = String(vehicle.category || 'ECONOMY').toLowerCase();
   const name = categoryName(vehicle.category);
-  return `<div class="vehicle-scene art-${escapeHtml(category)}">
+  const photoKey = `${vehicle.brand || ''} ${vehicle.model || ''}`.trim().toLowerCase();
+  const photo = vehiclePhotos[photoKey];
+  const image = photo
+    ? `<img class="vehicle-photo" src="${photo}" alt="${escapeHtml(`${vehicle.brand} ${vehicle.model}`)}" loading="lazy" decoding="async">`
+    : carDrawing('vehicle-art');
+  return `<div class="vehicle-scene art-${escapeHtml(category)}${photo ? ' has-photo' : ''}">
     <span class="scene-category">${escapeHtml(name)}</span>
     <span class="scene-year">${escapeHtml(vehicle.year || '')}</span>
-    ${carDrawing('vehicle-art')}
+    ${image}
   </div>`;
 }
 

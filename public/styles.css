@@ -812,6 +812,29 @@ select:focus-visible {
   background: #e5efe9;
 }
 
+.vehicle-scene.has-photo {
+  background: #d7dcd6;
+}
+
+.vehicle-scene.has-photo::before,
+.vehicle-scene.has-photo::after {
+  display: none;
+}
+
+.vehicle-photo {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .35s ease;
+}
+
+.vehicle-card:hover .vehicle-photo {
+  transform: scale(1.035);
+}
+
 .scene-category {
   position: absolute;
   z-index: 2;
@@ -831,8 +854,12 @@ select:focus-visible {
 .scene-year {
   position: absolute;
   z-index: 2;
-  top: 17px;
-  right: 15px;
+  top: 13px;
+  right: 14px;
+  border: 1px solid rgba(36, 67, 45, .08);
+  border-radius: 999px;
+  padding: 5px 8px;
+  background: rgba(255, 255, 255, .86);
   color: #708072;
   font-size: 10px;
   font-weight: 700;
