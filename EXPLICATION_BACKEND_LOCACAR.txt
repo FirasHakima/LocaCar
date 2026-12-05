@@ -1,0 +1,530 @@
+LOCACAR - EXPLICATION DU BACKEND POUR LA PRESENTATION
+====================================================
+
+1. PRESENTATION GENERALE
+
+LocaCar est une API REST de gestion d'une agence de location de vehicules.
+Elle permet aux clients de consulter les vehicules et de creer des reservations.
+Les agents gerent les operations courantes et les administrateurs gerent l'ensemble
+du systeme.
+
+Le projet utilise :
+- Node.js avec les modules ES ;
+- Express.js pour les routes HTTP ;
+- Prisma pour communiquer avec une base MySQL/MariaDB ;
+- Zod pour valider les donnees ;
+- JWT pour l'authentification ;
+- Argon2 pour le hachage des mots de passe ;
+- Swagger pour la documentation ;
+- Vitest et Supertest pour les tests.
+
+Le projet contient aussi un petit site web servi par Express, mais pour la soutenance
+il faut surtout expliquer l'API backend.
+
+
+2. CHEMINEMENT D'UNE REQUETE
+
+Une requete suit generalement ce chemin :
+
+Client HTTP
+  -> Route Express
+  -> Middleware d'authentification
+  -> Middleware d'autorisation
+  -> Middleware de validation Zod
+  -> Controleur
+  -> Service
+  -> Repository
+  -> Prisma
+  -> Base de donnees
+  -> reponse HTTP au client
+
+Route :
+La route reçoit la requete et associe les middlewares et le controleur.
+
+Middleware :
+Il réalise des traitements techniques communs :
+- verifier le JWT ;
+- verifier le role ;
+- valider req.body, req.params et req.query ;
+- gerer les erreurs ;
+- appliquer le rate limiting.
+
+Controleur :
+Il lit les informations de la requete, appelle le service, puis construit la réponse
+HTTP avec res.status(...).json(...).
+
+Service :
+C'est la couche de logique métier. Il vérifie les règles de l'agence, calcule les
+prix, contrôle les statuts et coordonne les opérations.
+
+Repository :
+Il centralise les requêtes à Prisma. Les contrôleurs ne doivent pas faire directement
+de requêtes Prisma.
+
+Prisma :
+Il transforme les appels JavaScript en requêtes vers MySQL/MariaDB et mappe les
+résultats vers les modèles du schéma Prisma.
+
+
+3. BASE DE DONNEES ET MODELE PRISMA
+
+Les principales entités sont :
+
+User :
+Compte permettant de se connecter. Il contient le nom, l'email unique, le mot de
+passe haché, le role et les dates.
+
+RefreshToken :
+Represent une session d'authentification. Il est lié à un utilisateur. Le projet
+stocke son empreinte/hash et non son texte visible.
+
+Agency :
+Agence avec un nom, une adresse, une ville, un téléphone et un email.
+
+Vehicle :
+Vehicule avec sa marque, son modele, son immatriculation unique, sa categorie,
+son prix journalier, son année, sa disponibilité et son agence.
+
+Customer :
+Profil complementaire du client avec prénom, nom, telephone et permis unique.
+Il est associé à un compte User.
+
+Reservation :
+Lien entre un client et un véhicule. Elle contient les dates, le prix total,
+le statut et les dates de création.
+
+Roles :
+- ADMIN : gestion globale ;
+- AGENT : gestion opérationnelle ;
+- CLIENT : consultation personnelle et réservations.
+
+Statuts des réservations :
+- PENDING : en attente ;
+- CONFIRMED : confirmée ;
+- CANCELLED : annulée ;
+- COMPLETED : location terminée.
+
+Les relations principales sont :
+- un User peut avoir un Customer ;
+- un Customer peut avoir plusieurs reservations ;
+- une Agency peut avoir plusieurs vehicles ;
+- un Vehicle peut avoir plusieurs reservations ;
+- une Reservation concerne exactement un Customer et un Vehicle.
+
+
+4. AUTHENTIFICATION
+
+Inscription :
+L'utilisateur envoie son nom, son email et son mot de passe.
+Zod valide les données. Argon2 calcule un hash du mot de passe.
+Le role est fixé à CLIENT côté serveur. Un client ne peut pas envoyer role=ADMIN
+pour devenir administrateur.
+
+Connexion :
+Le serveur retrouve l'utilisateur par son email, vérifie Argon2 avec le mot de
+passe envoyé, puis génère :
+- un Access Token JWT valable 15 minutes ;
+- un Refresh Token stocké dans un cookie HTTP-only.
+
+Pourquoi deux tokens ?
+L'Access Token donne accès rapidement aux endpoints protégés mais expire vite.
+Le Refresh Token permet de renouveler la session sans demander le mot de passe
+à chaque fois.
+
+Le refresh token n'est pas stocké en clair : seul son hash est enregistré dans
+la base. Le cookie est HTTP-only, donc le JavaScript du navigateur ne peut pas
+le lire directement.
+
+Deconnexion :
+- /logout révoque la session courante ;
+- /logout-all révoque toutes les sessions de l'utilisateur ;
+- /me retourne les informations de l'utilisateur authentifié.
+
+Si le professeur demande ou va arriver via un token :
+Le serveur lit le header Authorization: Bearer <token>, vérifie sa signature,
+son expiration et retrouve l'utilisateur dans Prisma. Il place ensuite les
+informations dans req.user.
+
+
+5. GESTION DES ROLES
+
+La lecture des agences, vehicules et autres données est limitée aux utilisateurs
+authentifiés selon les règles de l'API.
+
+Exemples :
+- Les agences : lecture pour tous les roles, écriture réservée à ADMIN.
+- Les vehicules : lecture pour tous les roles authentifiés.
+- Création/modification des vehicules : ADMIN ou AGENT.
+- Suppression d'un vehicule : ADMIN uniquement.
+- Les clients : un CLIENT ne peut gérer que son propre profil.
+- Les agents peuvent gérer les profils nécessaires aux opérations.
+- Les statistiques : accessibles à l'administrateur.
+- Les confirmations et complétions : réservées aux AGENT et ADMIN.
+
+Cette séparation utilise deux niveaux :
+1. auth : l'utilisateur est-il connecté ?
+2. authorize : possède-t-il l'un des rôles autorisés ?
+
+
+6. VALIDATION AVEC ZOD
+
+Zod vérifie les données reçues dans :
+- req.body pour les créations et modifications ;
+- req.params pour les identifiants ;
+- req.query pour les filtres et la pagination.
+
+Exemples :
+- le prix journalier doit être strictement positif ;
+- la categorie doit appartenir à ECONOMY, COMPACT, SUV ou LUXURY ;
+- les identifiants doivent être des entiers positifs ;
+- l'immatriculation doit être unique ;
+- la date de fin doit être après la date de debut ;
+- les limites de pagination doivent rester dans une plage raisonnable.
+
+Le role n'est pas accepté depuis une inscription publique : il est fixé par le
+service à CLIENT.
+
+
+7. CRUD VEHICULES
+
+La liste des vehicules peut supporter :
+- recherche par marque ;
+- filtre par categorie ;
+- filtre par prix maximal ;
+- filtre sur la disponibilité ;
+- tri ;
+- pagination.
+
+La réponse paginée contient généralement :
+- data : liste des vehicules ;
+- pagination : page courante, limite, nombre total et nombre de pages.
+
+Les POST, PUT et PATCH utilisent les middlewares de validation et d'autorisation.
+Un vehicule ne doit pas être supprimé s'il possède des reservations actives.
+
+
+8. GESTION DES CLIENTS
+
+Un utilisateur peut posséder un profil Customer.
+Lorsqu'un CLIENT crée une reservation, le backend ne doit pas faire confiance à
+un customerId envoyé par le navigateur. Il retrouve le profil du utilisateur
+authentifié avec son identifiant.
+
+Cela évite qu'un client réserve au nom d'une autre personne.
+
+Un profil ne doit pas être supprimé s'il possède des reservations actives.
+
+
+9. LOGIQUE DES RESERVATIONS
+
+Création d'une reservation :
+
+1. Zod valide les données.
+2. Le service vérifie que les dates sont valides.
+3. Le debut doit être avant la fin.
+4. Pour un CLIENT, le service récupère son propre profil Customer.
+5. Le Customer existe-t-il ?
+6. Le Vehicle existe-t-il ?
+7. Le véhicule est-il disponible ?
+8. Existe-t-il une reservation PENDING ou CONFIRMED qui chevauche les dates ?
+9. Le prix total est calculé automatiquement.
+10. La reservation est enregistrée avec PENDING.
+
+Calcul du prix :
+Nombre de jours facturables x prix journalier.
+Dans le projet, on utilise un minimum d'une journée et les demi-journées ne sont
+pas facturées : difference en heures arrondie vers le haut en jours entiers.
+Le service doit rester capable d'expliquer cette règle cohérente.
+
+Exemple :
+10 au 15 décembre = cinq jours facturables.
+DailyPrice de 100 euros -> total de 500 euros.
+
+
+10. REGLE DE CHEVAUCHEMENT
+
+Deux intervalles se chevauchent si :
+
+nouvelleDebut < ancienneFin
+ET
+nouvelleFin > ancienneDebut
+
+Les reservations actives sont uniquement PENDING ou CONFIRMED.
+CANCELLED et COMPLETED ne bloquent plus le véhicule.
+
+Exemple :
+- reservation existante du 10 au 15 ;
+- reservation du 12 au 14 : refusée ;
+- reservation du 14 au 18 : refusée ;
+- reservation du 15 au 18 : acceptée si les intervalles sont semi-ouverts ;
+- reservation du 16 au 20 : acceptée.
+
+Le chevauchement incompatible doit renvoyer HTTP 409 Conflict.
+
+
+11. TRANSACTIONS ET CONCURRENCE
+
+Probleme :
+Deux clients peuvent envoyer presque en meme temps une reservation pour le meme
+vehicule sur les mêmes dates.
+
+Si les deux requêtes vérifient qu'il n'y a pas de chevauchement avant qu'une
+reservation soit enregistrée, les deux peuvent être acceptées.
+
+Solution du projet :
+La création et certaines modifications sont protégées par une transaction Prisma.
+Dans la transaction, le service vérifie à nouveau la disponibilité et les
+chevauchements avant l'insertion.
+Un verrou SELECT ... FOR UPDATE est aussi utilisé sur le Vehicle pour sérialiser
+les créations concurrentes pour ce véhicule.
+
+Pendant une transaction, Prisma utilise une connexion de base et les opérations
+appartiennent à une seule unité logique :
+- soit tout est validé et enregistré ;
+- soit une erreur annule les modifications.
+
+Il faut dire que la transaction évite les incohérences, mais le verrouillage
+adapté doit aussi être compris avec le moteur de base de données utilisé.
+Pour l'annulation et la confirmation, une nouvelle lecture est effectuée dans
+la transaction afin d'éviter qu'un statut ait changé entre-temps.
+
+
+12. CONFIRMATION, ANNULATION ET TERMINE
+
+Annulation :
+- vérifier que la réservation existe ;
+- vérifier que le role permet l'action ;
+- vérifier que le statut est PENDING ou CONFIRMED ;
+- changer le statut vers CANCELLED.
+
+Confirmation :
+- vérifier que la reservation existe ;
+- verifier que son statut est PENDING ;
+- verifier à nouveau les chevauchements PENDING/CONFIRMED ;
+- vérifier que le vehicule reste disponible ;
+- changer le statut vers CONFIRMED.
+
+Terminée :
+- vérifier que la reservation existe ;
+- vérifier que son statut est CONFIRMED ;
+- changer le statut vers COMPLETED.
+
+Une réservation CANCELLED ou COMPLETED ne bloque plus les nouvelles réservations
+pendant cette période.
+
+
+13. STATISTIQUES
+
+Statistiques generales :
+- nombre total de véhicules ;
+- nombre de véhicules disponibles ;
+- nombre total de clients ;
+- nombre total de reservations ;
+- nombre de reservations en cours.
+
+Statistiques annuelles :
+- nombre de reservations de l'année ;
+- chiffre d'affaires des reservations COMPLETED ;
+- durée moyenne des locations ;
+- véhicule le plus réservé.
+
+Prisma utilise notamment :
+- count ;
+- aggregate ;
+- findMany ;
+- groupBy ;
+- findUnique ;
+- Promise.all pour lancer plusieurs requêtes indépendantes en parallèle.
+
+
+14. SECURITE GLOBALE
+
+- Argon2 pour les mots de passe ;
+- JWT avec expiration courte de 15 minutes ;
+- refresh token HTTP-only ;
+- CORS limité à l'origine configurée ;
+- credentials true pour la CORS ;
+- Helmet pour ajouter des protections HTTP ;
+- express-rate-limit pour les tentatives de connexion ;
+- validation Zod ;
+- contrôles d'autorisation sur les routes ;
+- pas de mot de passe dans les réponses ;
+- pas de role libre à partir de l'inscription publique ;
+- secrets dans les variables d'environnement ;
+- redirection HTTPS en production.
+
+La route de connexion autorise cinq tentatives échouées dans une fenêtre de
+quinze minutes. Les tentatives réussies ne comptent pas comme échecs.
+
+
+15. SWAGGER / OPENAPI
+
+Swagger est disponible sur /api-docs.
+Il doit présenter :
+- les endpoints ;
+- les methodes HTTP ;
+- les paramètres ;
+- les schémas de données ;
+- les codes de réponse ;
+- l'authentification Bearer JWT.
+
+Dans l'application actuelle, swagger-jsdoc est configuré, mais les annotations
+OpenAPI doivent être présentes dans les fichiers de routes ou contrôleurs pour
+documenter complètement chaque endpoint.
+
+
+16. TESTS AVEC VITEST ET SUPERTEST
+
+Supertest envoie de vraies requetes HTTP sur l'application Express sans ouvrir
+un navigateur réel.
+Vitest exécute les assertions.
+
+Exemples de tests attendus :
+- le serveur répond ;
+- l'inscription fonctionne ;
+- l'inscription avec role=ADMIN reste CLIENT ;
+- la connexion retourne un access token ;
+- une requete sans token retourne 401 ;
+- un CLIENT peut lire les véhicules ;
+- un CLIENT ne peut pas créer un véhicule ;
+- un ADMIN peut créer un véhicule ;
+- un prix invalide retourne 400 ;
+- une immatriculation en double est refusée ;
+- un chevauchement retourne 409 ;
+- une annulation retourne 200 ;
+- un accès interdit retourne 403 ;
+- la 6e tentative de connexion retourne 429.
+
+Les tests devraient idéalement utiliser une base de test séparée,
+DATABASE_URL_TEST, pour ne pas modifier la base de démonstration.
+
+
+17. MODULES ET RESPONSABILITES PRINCIPALES
+
+src/server.js :
+Demarre le serveur HTTP.
+
+src/app.js :
+Configure Express, Helmet, CORS, les cookies, Swagger, les routes, les fichiers
+publics et le gestionnaire d'erreurs.
+
+src/config/env.js :
+Valide les variables d'environnement avec Zod.
+
+src/database/prisma.js :
+Crée et exporte le client Prisma.
+
+src/routes :
+Associe les URLs aux middlewares et contrôleurs.
+
+src/controllers :
+Gère les requêtes HTTP et les réponses.
+
+src/services :
+Contient les règles métier.
+
+src/repositories :
+Contient les accès Prisma centralisés.
+
+src/validators :
+Contient les schémas Zod.
+
+src/middlewares :
+Contient auth, authorize, validate, errorHandler et rate-limit.
+
+src/utils :
+Contient les fonctions JWT, mot de passe, refresh token et erreurs.
+
+
+18. CODES HTTP IMPORTANTS
+
+200 : requete réussie ;
+201 : ressource créée ;
+204 : succès sans contenu, utilisé après une deconnexion ;
+400 : données invalides ;
+401 : utilisateur non connecté ou token invalide ;
+403 : utilisateur connecté mais sans droit ;
+404 : ressource inexistante ;
+409 : conflit métier, par exemple chevauchement ou role impossible ;
+429 : trop de tentatives ;
+500 : erreur serveur interne.
+
+
+19. POINTS A EXPLIQUER EXACTEMENT AU PROFESSEUR
+
+Question : pourquoi une architecture en couches ?
+Réponse : elle sépare les responsabilités, facilite les tests, limite les
+duplications et empêche les contrôleurs Express de devenir trop liés à Prisma.
+
+Question : pourquoi Zod ?
+Réponse : Zod protège le backend contre des données manquantes, mal typées ou
+hors règles avant qu'elles atteignent la logique métier.
+
+Question : pourquoi Argon2 ?
+Réponse : Argon2 est un algorithme de hachage conçu pour être coûteux en mémoire
+et résister aux attaques par force brute ou matériel spécialisé.
+
+Question : pourquoi JWT ?
+Réponse : le serveur peut vérifier une identité et un role sans conserver une
+session complète en base pour chaque Access Token.
+
+Question : quelle est la différence entre authentification et autorisation ?
+Réponse : l'authentification confirme qui est l'utilisateur ; l'autorisation
+confirme ce que cet utilisateur peut faire.
+
+Question : pourquoi un refresh token ?
+Réponse : pour renouveler l'Access Token sans redemander les identifiants.
+
+Question : comment évitez-vous qu'un véhicule soit réservé deux fois ?
+Réponse : avec la recherche de chevauchement sur PENDING/CONFIRMED et avec une
+transaction utilisant un verrouillage sur le véhicule avant la création.
+
+Question : que signifie un intervalle semi-ouvert ?
+Réponse : une reservation peut commencer exactement le jour où la précédente
+se termine, sans chevauchement réel.
+
+Question : pourquoi calculer un prix côté serveur ?
+Réponse : le navigateur peut être modifié. Le prix est recalculé à partir du
+véhicule réel et des dates validées, jamais accepté aveuglément.
+
+Question : qu'est-ce qu'une transaction Prisma ?
+Réponse : un ensemble d'opérations atomiques. Si une opération échoue ou lève une
+erreur métier, les changements peuvent être annulés.
+
+Question : pourquoi ne pas faire confiance au customerId envoyé ?
+Réponse : un utilisateur pourrait essayer de réserver sous l'identité d'un autre
+client. Le serveur retrouve donc le Customer lié au JWT.
+
+Question : pourquoi Promise.all ?
+Réponse : pour exécuter plusieurs requêtes indépendantes en parallèle et réduire
+le temps total d'attente.
+
+Question : que signifie 409 ?
+Réponse : HTTP Conflict indique que les données sont valides mais sont en conflit
+avec l'état actuel du système, par exemple une période déjà réservée.
+
+
+20. ECARTS ACTUELS A CONNAITRE AVANT LA SOUTENANCE
+
+Il vaut mieux savoir expliquer les limites du projet sans les cacher :
+
+1. Les actions cancel, confirm et complete sont actuellement déclarées en POST
+dans les routes. Le PDF demande PATCH.
+
+2. Swagger UI est configuré, mais les routes ne contiennent pas encore toutes
+les annotations OpenAPI détaillées.
+
+3. Les services de reservation utilisent encore directement l'objet Prisma.
+Pour une architecture stricte, les requêtes $transaction devraient être déplacées
+dans le repository ou leur accès centralisé dans une couche prévue.
+
+4. Les paramètres des routes cancel, confirm et complete devraient être validés
+avec Zod.
+
+5. Le filtre limit des reservations recentes devrait être au maximum 5 selon
+le sujet.
+
+6. La suite de tests devrait couvrir davantage les 18 scénarios obligatoires.
+
+7. Une collection Postman/Insomnia ou un fichier tests.http devrait être ajouté
+comme livrable.
